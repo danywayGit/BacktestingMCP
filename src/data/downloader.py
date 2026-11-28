@@ -345,23 +345,32 @@ def download_crypto_data(
 ) -> pd.DataFrame:
     """
     Convenience function to download cryptocurrency data.
-    
+
     Args:
         symbol: Trading pair (e.g., 'BTC/USDT')
         timeframe: Data timeframe
         start_date: Start date string (YYYY-MM-DD)
-        end_date: End date string (YYYY-MM-DD)
+        end_date: End date string (YYYY-MM-DD). If given as a bare date,
+            it is parsed to END-OF-DAY (23:59:59 UTC) so the final, partial
+            day's bars are included — previously a bare date parsed to
+            midnight, which silently excluded the current day and left the
+            last bar stale (the OHLCV engine never saw a fresh bar).
         exchange: Exchange name
         force_update: Force re-download
-        
+
     Returns:
         DataFrame with OHLCV data
     """
     downloader = DataDownloader(exchange)
-    
+
     start_dt = datetime.strptime(start_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
-    end_dt = datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=timezone.utc) if end_date else None
-    
+    if end_date:
+        end_dt = datetime.strptime(end_date, "%Y-%m-%d").replace(tzinfo=timezone.utc)
+        # Bare date -> end-of-day so today's bars are not missed.
+        end_dt = end_dt.replace(hour=23, minute=59, second=59)
+    else:
+        end_dt = None
+
     return downloader.download_data(symbol, timeframe, start_dt, end_dt, force_update)
 
 
