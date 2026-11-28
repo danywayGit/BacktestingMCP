@@ -22,10 +22,10 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Dict, List, Optional, Set
 
-from config.settings import TimeFrame
+from config.settings import CRYPTO_PAIRS, TimeFrame
 from ..data.database import db
 from ..integrations import altfins_client
-from ..integrations.binance_symbols import is_on_binance
+from ..integrations.binance_symbols import is_on_binance, is_crypto_futures_symbol
 from ..integrations.altfins_client import AltfinsError, parse_trend_score
 from ..integrations import santiment_client
 from ..integrations.santiment_client import SantimentError
@@ -34,7 +34,7 @@ from .scoring_config import (
     is_stablecoin_or_stock,
 )
 from .composite import (
-    _altfins_to_pair, _safe_float, _signal_feed_index,
+    _altfins_to_pair, _pair_to_altfins, _safe_float, _signal_feed_index,
     score_symbol, CandidateScore,
 )
 from . import store as edge_store
@@ -71,14 +71,40 @@ def _discover_candidates_multi(
     configs: List[ScoringConfig],
     per_side_size: int,
 ) -> Dict[str, Dict]:
-    """Single altFINS screener call for the union of display_types across all configs.
+    """Discover crypto candidates across all configs.
 
-    Returns {symbol: screener_row} for all non-stablecoin/stock candidates.
+    PRIMARY source: the altFINS signal feed (crypto-rich). The screener has been
+    flooded with tokenized US-stock perps (TRADIFI_PERPETUAL, e.g. META/XOM/NVDA)
+    since Nov 2026 and no longer surfaces enough crypto, so it is kept only as a
+    secondary enricher. Returns {symbol: row} for all crypto (non-stock) candidates.
     """
     display_types = _get_union_display_types(configs)
     candidates: Dict[str, Dict] = {}
     blocked: List[str] = []
 
+    def _add(symbol: Optional[str], row: Dict) -> None:
+        if not symbol:
+            return
+        if is_stablecoin_or_stock(symbol):
+            blocked.append(symbol)
+        elif not is_on_binance(symbol):
+            blocked.append(symbol)
+        elif not is_crypto_futures_symbol(symbol):
+            # Tokenized US-stock perp (TRADIFI_PERPETUAL e.g. META/USDT) — on
+            # Futures but NOT tradeable via crypto order path (API -4411).
+            blocked.append(symbol)
+        else:
+            candidates[str(symbol).upper()] = row
+
+    # --- Primary: crypto-rich signal feed ---
+    try:
+        feed_rows = altfins_client.get_signal_feed(size=max(per_side_size, 100), lookback="last 7 days")
+        for row in feed_rows:
+            _add(row.get("symbol"), row)
+    except AltfinsError as exc:
+        logger.warning("altFINS signal feed unavailable (%s); screener + static only.", exc)
+
+    # --- Secondary: screener (broad-universe enrich) ---
     try:
         for direction in ("UP", "DOWN"):
             rows = altfins_client.get_screener_data(
@@ -87,21 +113,20 @@ def _discover_candidates_multi(
                 size=per_side_size,
             )
             for row in rows:
-                symbol = row.get("symbol")
-                if not symbol:
-                    continue
-                if is_stablecoin_or_stock(symbol):
-                    blocked.append(symbol)
-                elif not is_on_binance(symbol):
-                    blocked.append(symbol)
-                else:
-                    candidates[symbol.upper()] = row
+                _add(row.get("symbol"), row)
     except AltfinsError as exc:
         logger.warning("altFINS screener unavailable: %s", exc)
 
+    if not candidates:
+        logger.warning("altFINS returned no tradeable candidates — using static crypto universe, TA-only.")
+        for pair in CRYPTO_PAIRS:
+            sym = _pair_to_altfins(pair)
+            if not (is_stablecoin_or_stock(sym) or not is_crypto_futures_symbol(sym)):
+                candidates[sym] = {}
+
     if blocked:
-        logger.info("Blocked %d stablecoins/stocks: %s", len(blocked), blocked[:10])
-    logger.info("Multi-version scan: %d candidates, %d configs, display_types=%s",
+        logger.info("Blocked %d stablecoins/stocks/TradFi: %s", len(blocked), blocked[:10])
+    logger.info("Multi-version scan: %d crypto candidates, %d configs, display_types=%s",
                 len(candidates), len(configs), display_types)
     return candidates
 

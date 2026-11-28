@@ -42,7 +42,7 @@ from .scoring_config import (
     is_stablecoin_or_stock, parse_trend_score_extended,
     parse_float as _safe_float_sc,
 )
-from ..integrations.binance_symbols import is_on_binance_futures
+from ..integrations.binance_symbols import is_on_binance_futures, is_crypto_futures_symbol
 
 # ── Per-process market data cache ─────────────────────────────────────────────
 # The old flow called engine.get_data() once per (config × symbol) — 44 configs
@@ -123,6 +123,11 @@ def _is_blocked(symbol: str) -> bool:
         return True
     if not is_on_binance_futures(symbol):
         return True
+    # Tokenized US-stock perps (contractType=TRADIFI_PERPETUAL) exist on Futures but are
+    # NOT tradeable through the crypto order path (API -4411 "Please sign TradFi-Perps
+    # agreement"). Block them so the altFINS stock takeover never reaches the scorer.
+    if not is_crypto_futures_symbol(symbol):
+        return True
     return False
 
 
@@ -186,17 +191,40 @@ def _signal_feed_index(entries: List[Dict[str, Any]]) -> Dict[str, str]:
 
 
 def discover_candidates(per_side_size: int = 20, config: Optional[ScoringConfig] = None) -> Dict[str, Dict[str, Any]]:
-    """Returns {altfins_symbol: screener_row} for bullish + bearish screens.
+    """Returns {altfins_symbol: row} for crypto candidates.
 
-    Fetches the display_types required by the given config (defaults to ACTIVE_CONFIG).
-    Filters out stablecoins and tokenized stocks globally — these are never tradeable.
+    PRIMARY source is the altFINS signal feed (get_signal_feed), which is
+    crypto-rich. The screener (get_screener_data) has been flooded with tokenized
+    US-stock perps (TRADIFI_PERPETUAL e.g. META/XOM/NVDA) since Nov 2026, so it no
+    longer surfaces enough crypto on its own — it is kept only as a secondary source
+    to enrich candidates. ALL candidates pass _is_blocked (stablecoin/stock/TradFi-perp
+    filter + Binance crypto-futures membership), so tokenized stocks never enter scoring.
+    Uses both sources together, then a static-universe fallback if altFINS is down.
     """
     cfg = config or ACTIVE_CONFIG
-    display_types = cfg.get_required_display_types()
 
     candidates: Dict[str, Dict[str, Any]] = {}
     blocked: List[str] = []
+
+    def _add(symbol: Optional[str], row: Dict[str, Any]) -> None:
+        if not symbol:
+            return
+        if _is_blocked(symbol):
+            blocked.append(symbol)
+        else:
+            candidates[str(symbol).upper()] = row
+
+    # --- Primary: crypto-rich signal feed (drives discovery) ---
     try:
+        feed_rows = altfins_client.get_signal_feed(size=max(per_side_size, 100), lookback="last 7 days")
+        for row in feed_rows:
+            _add(row.get("symbol"), row)
+    except AltfinsError as exc:
+        logger.warning("altFINS signal feed unavailable (%s); using screener + static fallback.", exc)
+
+    # --- Secondary: screener (enrich from the broad universe) ---
+    try:
+        display_types = cfg.get_required_display_types()
         for direction in ("UP", "DOWN"):
             rows = altfins_client.get_screener_data(
                 display_types=display_types,
@@ -204,22 +232,21 @@ def discover_candidates(per_side_size: int = 20, config: Optional[ScoringConfig]
                 size=per_side_size,
             )
             for row in rows:
-                symbol = row.get("symbol")
-                if not symbol:
-                    continue
-                if _is_blocked(symbol):
-                    blocked.append(symbol)
-                else:
-                    candidates[symbol.upper()] = row
+                _add(row.get("symbol"), row)
     except AltfinsError as exc:
-        logger.warning("altFINS unavailable (%s); falling back to static universe, TA-only.", exc)
+        logger.warning("altFINS screener unavailable (%s); static universe only for that leg.", exc)
+
+    # --- Fallback: static crypto universe if both altFINS sources produced nothing ---
+    if not candidates:
+        logger.warning("discover_candidates: altFINS returned no tradeable candidates — using static crypto universe, TA-only.")
         for pair in CRYPTO_PAIRS:
             sym = _pair_to_altfins(pair)
             if not _is_blocked(sym):
                 candidates[sym] = {}
+
     if blocked:
-        logger.info("discover_candidates: blocked %d stablecoin/stock symbols: %s", len(blocked), blocked)
-    logger.info("discover_candidates: %d tradeable candidates (config=%s)", len(candidates), cfg.version)
+        logger.info("discover_candidates: blocked %d stablecoin/stock/TradFi symbols: %s", len(blocked), blocked[:10])
+    logger.info("discover_candidates: %d tradeable crypto candidates (config=%s)", len(candidates), cfg.version)
     return candidates
 
 

@@ -11,6 +11,11 @@ logger = logging.getLogger(__name__)
 # Cache for Futures: populated on first call to get_binance_futures_symbols()
 _BINANCE_FUTURES: Optional[FrozenSet[str]] = None
 
+# Cache for CRYPTO-ONLY Futures base symbols (excludes TRADIFI_PERPETUAL,
+# the tokenized US-stock perps like METAUSDT/NVDAUSDT/XOMUSDT). Populated by
+# get_binance_futures_crypto_symbols().
+_BINANCE_FUTURES_CRYPTO: Optional[FrozenSet[str]] = None
+
 # Cache for Spot: populated on first call to get_binance_spot_symbols()
 _BINANCE_SPOT: Optional[FrozenSet[str]] = None
 
@@ -57,7 +62,7 @@ def get_binance_futures_symbols() -> FrozenSet[str]:
     Cached in memory for the lifetime of the process.
     Falls back to a static list if the exchange is unreachable.
     """
-    global _BINANCE_FUTURES
+    global _BINANCE_FUTURES, _BINANCE_FUTURES_CRYPTO
     if _BINANCE_FUTURES is not None:
         return _BINANCE_FUTURES
 
@@ -72,21 +77,43 @@ def get_binance_futures_symbols() -> FrozenSet[str]:
         })
         markets = ex.load_markets()
         symbols: set[str] = set()
+        crypto_symbols: set[str] = set()
         for sym, info in markets.items():
             # Binance USDT-M perpetuals: type='swap', linear=True, ends with :USDT
             if sym.endswith(':USDT') and info.get('swap') and info.get('linear'):
                 base = sym.split('/')[0]  # e.g. BTC/USDT:USDT -> BTC
                 symbols.add(base)
+                # Crypto-only = exclude tokenized US-stock perps (TRADIFI_PERPETUAL).
+                # Binance marks these with contractType=TRADIFI_PERPETUAL and they are
+                # rejected by the broker's non-TradFi order path (API -4411 "Please
+                # sign TradFi-Perps agreement"), so they must never be discovered.
+                contract_type = (info.get("info") or {}).get("contractType", "")
+                if contract_type != "TRADIFI_PERPETUAL":
+                    crypto_symbols.add(base)
         if symbols:
             _BINANCE_FUTURES = frozenset(symbols)
-            logger.info("Binance Futures symbols loaded: %d", len(symbols))
+            _BINANCE_FUTURES_CRYPTO = frozenset(crypto_symbols)
+            logger.info("Binance Futures symbols loaded: %d (%d crypto, %d TradFi-perp excluded)",
+                        len(symbols), len(crypto_symbols), len(symbols) - len(crypto_symbols))
             return _BINANCE_FUTURES
     except Exception as exc:
         logger.warning("Could not fetch Binance Futures markets: %s — using fallback list", exc)
 
     _BINANCE_FUTURES = _FUTURES_FALLBACK
+    _BINANCE_FUTURES_CRYPTO = _FUTURES_FALLBACK
     logger.info("Binance Futures symbols (fallback): %d", len(_FUTURES_FALLBACK))
     return _BINANCE_FUTURES
+
+
+def get_binance_futures_crypto_symbols() -> FrozenSet[str]:
+    """Return USDT-M base symbols that are genuine CRYPTO (not tokenized stocks).
+
+    Excludes Binance tokenized US-stock perpetuals (contractType=TRADIFI_PERPETUAL,
+    e.g. METAUSDT/NVDAUSDT/XOMUSDT) which exist on Futures but cannot be traded
+    through the normal crypto order path. Falls back to the static crypto list.
+    """
+    get_binance_futures_symbols()  # ensure the crypto subset is populated
+    return _BINANCE_FUTURES_CRYPTO if _BINANCE_FUTURES_CRYPTO is not None else _FUTURES_FALLBACK
 
 
 def get_binance_spot_symbols() -> FrozenSet[str]:
@@ -130,6 +157,13 @@ def get_binance_spot_symbols() -> FrozenSet[str]:
 def is_on_binance_futures(symbol: str) -> bool:
     """Check if a symbol is tradeable on Binance Futures USDT-M."""
     return symbol.upper() in get_binance_futures_symbols()
+
+
+def is_crypto_futures_symbol(symbol: str) -> bool:
+    """Return True if a symbol is a genuine crypto perpetual that the bot can actually
+    trade (excludes Binance tokenized US-stock perps — TRADIFI_PERPETUAL — which
+    exist on Futures but are rejected with API error -4411 by the crypto order path)."""
+    return symbol.upper() in get_binance_futures_crypto_symbols()
 
 
 def is_futures_symbol_tradable(symbol: str) -> bool:
