@@ -3190,6 +3190,56 @@ CONFIG_V25_4 = ScoringConfig(
     notes="Tuned 2026-11-05. OOS +0.426R / n88 (SHORT dead — NOT enabled). Forward-test target.",
 )
 
+# ── V26 family (2026-11-28): high-frequency OHLC volume engines ─────────────
+# Tuned on train-60 / OOS-validated on 40% (strategy_search pass-2) + a finer
+# exit sweep (scripts/exit_sweep_v26.py). Robust plateau cells chosen (OOS high
+# AND train≈OOS), NOT the OOS spike (multiple-comparison overfit). All LONG-only
+# as validated; shorts were thinner. Wide ATR stops (4–5x) are where the edge
+# lives — narrow stops get chopped to ~0 by noise + 15bp cost. Score floor 8.0
+# keeps quality-over-quantity. Nothing proven until 100+ live TestNet trades.
+CONFIG_V26_0 = ScoringConfig(
+    version="26.0",
+    description="Momentum FAST LONG (1h): ROC5 thr1.5 vol1.2, 5xATR/RR2.5. OOS EV +0.199R (n163). [ENABLED — forward-test]",
+    status="enabled",
+    burgertype="ohlc", ohlc_strategy="momentum", ohlc_tf_hours=1,
+    ohlc_params={"roc": 5, "thr": 1.5, "vol": 1.2},
+    allowed_directions=["LONG"],
+    atr_stop_mult=5.0, rr_ratio=2.5,
+    min_abs_score=8.0, short_min_abs_score=8.0, alert_min_score=8.0,
+    alert_require_multi_source=False,
+    coin_type_filter=["ANY"],
+    symbol_whitelist=["BTC", "ETH", "BNB"],
+    notes="Tuned 2026-11-28 (strategy_search pass-2 + exit_sweep_v26). Robust plateau SL5x/RR2.5 OOS +0.199 n163, train +0.200 (consistent). Volume engine. Forward-test target.",
+)
+CONFIG_V26_1 = ScoringConfig(
+    version="26.1",
+    description="Breakout LONG (2h): Donchian50 vol1.5, 5xATR/RR2.0. OOS EV +0.243R (n144). [ENABLED — forward-test]",
+    status="enabled",
+    burgertype="ohlc", ohlc_strategy="breakout", ohlc_tf_hours=2,
+    ohlc_params={"chan": 50, "vol": 1.5},
+    allowed_directions=["LONG"],
+    atr_stop_mult=5.0, rr_ratio=2.0,
+    min_abs_score=8.0, short_min_abs_score=8.0, alert_min_score=8.0,
+    alert_require_multi_source=False,
+    coin_type_filter=["ANY"],
+    symbol_whitelist=["BTC", "ETH", "BNB"],
+    notes="Tuned 2026-11-28. Robust plateau SL5x/RR2.0 OOS +0.243 n144, train +0.225 (consistent). Highest EV 2h. Forward-test target.",
+)
+CONFIG_V26_2 = ScoringConfig(
+    version="26.2",
+    description="Breakout LONG (4h): Donchian30 vol0, 4xATR/RR2.5. OOS EV +0.289R (n102). [ENABLED — forward-test]",
+    status="enabled",
+    burgertype="ohlc", ohlc_strategy="breakout", ohlc_tf_hours=4,
+    ohlc_params={"chan": 30, "vol": 0.0},
+    allowed_directions=["LONG"],
+    atr_stop_mult=4.0, rr_ratio=2.5,
+    min_abs_score=8.0, short_min_abs_score=8.0, alert_min_score=8.0,
+    alert_require_multi_source=False,
+    coin_type_filter=["ANY"],
+    symbol_whitelist=["BTC", "ETH", "BNB"],
+    notes="Tuned 2026-11-28. Robust plateau SL4x/RR2.5 OOS +0.289 n102, train +0.228 (consistent). Medium-frequency complement. Forward-test target.",
+)
+
 
 
 # ── CONFIG_V1_17 — Auto-generated 2026-11-08 15:05 ──
@@ -3319,6 +3369,8 @@ ALL_CONFIGS: dict[str, ScoringConfig] = {
         CONFIG_V24_0, CONFIG_V24_1, CONFIG_V24_2, CONFIG_V24_3,
         # V25 direction-specific OHLC (tuned 2026-11-05, forward-test)
         CONFIG_V25_0, CONFIG_V25_1, CONFIG_V25_2, CONFIG_V25_3, CONFIG_V25_4,
+        # V26 high-frequency OHLC volume engines (tuned 2026-11-28, forward-test)
+        CONFIG_V26_0, CONFIG_V26_1, CONFIG_V26_2,
 
         CONFIG_V1_17,
 

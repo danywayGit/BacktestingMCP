@@ -64,6 +64,9 @@ CONFIG_PRIORITY = [
     ("25.0", 8.0, "V25.0 MA-Cross LONG"),  ("25.1", 8.0, "V25.1 MA-Cross SHORT"),
     ("25.2", 8.0, "V25.2 MeanRev LONG"),   ("25.3", 8.0, "V25.3 MeanRev SHORT"),
     ("25.4", 8.0, "V25.4 Momentum LONG"),
+    # V26 high-frequency volume engines (2026-11-28, OOS-validated + fine exit sweep).
+    ("26.0", 8.0, "V26.0 Momentum FAST 1h LONG"), ("26.1", 8.0, "V26.1 Breakout 2h LONG"),
+    ("26.2", 8.0, "V26.2 Breakout 4h LONG"),
     # Featured edge (Nov 2026): 1.5 = only stat-confirmed + current-regime winner
     # (6,927 resolved, WR 54.6%, CI-lo 52.6%, 57.3% last-30d). 1.4 = challenger
     # (55% last-30d). 2.2 / 13.0 = proven executed grinders. Deprioritized rest
