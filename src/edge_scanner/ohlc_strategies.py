@@ -190,6 +190,42 @@ def _strat_rangeratio(o, h, l, c, v, p=None):
     return sig
 
 
+def _strat_rangeratio_filter(o, h, l, c, v, p=None):
+    """EMA-trend base gated by the range-ratio precursor (pure OHLC, 2-sided).
+
+    The OOS-validated 2026-12 shape: direction comes from the EMA base (current
+    trend), the precursor (range structure, future-trend) decides WHETHER a fresh
+    transition fires. Compression -> LONG in uptrend; exhaustion -> SHORT in
+    downtrend. Returns a PERSISTENT +1/-1 while both conditions hold (engine fires
+    only on a 0->edge transition, matching the OOS backtest that used this exact
+    semantics). No external feed.
+    params: ema (base slow EMA), K, hh, ll (precursor).
+    """
+    p = p or {}
+    es = int(p.get("ema", 50))
+    K = int(p.get("K", 240))
+    hh_max = p.get("hh", 0.45)
+    ll_min = p.get("ll", 0.50)
+    ca = np.asarray(c, float)
+    ha = np.asarray(h, float); la = np.asarray(l, float)
+    slow = _ema(ca, es)
+    base = np.where(ca > slow, 1.0, np.where(ca < slow, -1.0, 0.0))
+    sig = np.zeros(len(ca))
+    for i in range(max(K + 2, es), len(ca)):
+        d = base[i]
+        if d == 0 or d == base[i - 1]:
+            continue  # only fresh transitions, base decides the side
+        seg_h = ha[i - K:i]; seg_l = la[i - K:i]
+        hh = int((seg_h[1:] > seg_h[:-1]).sum())
+        ll = int((seg_l[1:] < seg_l[:-1]).sum())
+        hh_r = hh / float(K); ll_r = ll / float(K)
+        if d > 0 and hh_r < hh_max:
+            sig[i] = 1
+        elif d < 0 and ll_r >= ll_min:
+            sig[i] = -1
+    return sig
+
+
 TYPES = {
     "trend": _strat_trend,
     "ma_cross": _strat_ma_cross,
@@ -197,6 +233,7 @@ TYPES = {
     "breakout": _strat_breakout,
     "momentum": _strat_momentum,
     "rangeratio": _strat_rangeratio,
+    "rangeratio_filter": _strat_rangeratio_filter,
 }
 
 # TF hours -> TimeFrame for ATR lookups store.py needs on the config's own TF.

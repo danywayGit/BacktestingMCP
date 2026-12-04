@@ -1966,6 +1966,55 @@ CONFIG_V14_0_0_1 = ScoringConfig(
     liquidation_weight=1.0,
 )
 
+# ── CONFIG_V14_0_2 — Price-Action Range-Ratio FILTER on EMA50 base (2026-12) ──
+# Pure OHLC, no external feed (Didier-directed). The only v14 shape that survived
+# OOS after the 2026-12 multi-year test: direction from EMA50 base (current trend),
+# range-ratio precursor (range structure, future-trend) gates WHETHER a fresh
+# transition fires (compression->LONG in uptrend, exhaustion->SHORT in downtrend).
+# OOS robust (aggregate + per-symbol BTC & ETH positive, train+OOS both >0):
+#   EMA50/120h/K240/hh0.45/ll0.50: FULL +0.70R(n871) / 2y +0.61R / 1y +0.95R
+#   EMA50/72h /K240/hh0.45/ll0.50: FULL +0.51R / 3y+0.18 / 2y+0.36 / 1y+0.08.
+# ENVIRONMENT: this is the SIGNAL-validated shape; live EXIT (ATR SL/TP vs the
+# 72-120h-hold used in OOS) is NOT yet validated -> forward-test on TestNet only,
+# no live bridge until resolved execution confirms 30+ trades / Wilson CI>0.
+CONFIG_V14_0_2 = ScoringConfig(
+    version="14.0.2",
+    description="Price-action range-ratio FILTER on EMA50 base (pure OHLC, 2-sided). OOS robust 2026-12. Forward-test (enabled, not active).",
+    status="enabled",
+    burgertype="ohlc", ohlc_strategy="rangeratio_filter", ohlc_tf_hours=1,
+    ohlc_params={"ema": 50, "K": 240, "hh": 0.45, "ll": 0.50},
+    allowed_directions=["LONG", "SHORT"],
+    atr_stop_mult=5.0, rr_ratio=2.0,
+    min_abs_score=8.0, short_min_abs_score=8.0, alert_min_score=8.0,
+    alert_require_multi_source=False,
+    coin_type_filter=["ANY"],
+    symbol_whitelist=["BTC", "ETH"],
+    notes="OOS(2026-12, 1h, 15bp): EMA50+K240/hh.45/ll.50 filter, hold-120h metric. BTC OOS +0.56R(n417) train+0.26; ETH OOS +0.82R(n454) train+0.75. Exit geometry ATR-based (unvalidated vs hold) -> TestNet forward-test only.",
+)
+
+# ── CONFIG_V14_0_3 — Price-Action Range-Ratio FILTER on EMA50 base · tighter exit ──
+# Same OOS-validated SIGNAL as 14.0.2 (identical, because the 72h-hold and 120h-hold
+# profiles share signal params; the difference lives in EXIT geometry). Registered as a
+# separate enabled config purely to forward-test WHICH ATR exit captures the move live:
+#  14.0.2 = wide 5xATR/RR2.0  (cruder, holds through noise)
+#  14.0.3 = tight 3xATR/RR1.5 (faster, cuts losers sooner)
+# Both pure OHLC, both enabled/forward-test only, no live bridge until resolved
+# execution confirms 30+ trades / Wilson CI>0 on the winning exit shape.
+CONFIG_V14_0_3 = ScoringConfig(
+    version="14.0.3",
+    description="Price-action range-ratio FILTER on EMA50 base, TIGHT exit (3xATR/RR1.5). OOS-signal same as 14.0.2. Forward-test (enabled, not active).",
+    status="enabled",
+    burgertype="ohlc", ohlc_strategy="rangeratio_filter", ohlc_tf_hours=1,
+    ohlc_params={"ema": 50, "K": 240, "hh": 0.45, "ll": 0.50},
+    allowed_directions=["LONG", "SHORT"],
+    atr_stop_mult=3.0, rr_ratio=1.5,
+    min_abs_score=8.0, short_min_abs_score=8.0, alert_min_score=8.0,
+    alert_require_multi_source=False,
+    coin_type_filter=["ANY"],
+    symbol_whitelist=["BTC", "ETH"],
+    notes="Exit-profile comparison twin of 14.0.2. Same signal; tight 3xATR/RR1.5 exit to A/B which ATR geometry works live. TestNet forward-test only; signal OOS-validated (BTC +0.56R/ETH +0.82R), exit NOT yet validated.",
+)
+
 # ── CONFIG_V15_0 — Multi-Timeframe Alignment ──
 # Requires 1h, 4h, and 1d trends to all agree in direction.
 # Catches only the strongest, most confirmed trends.
@@ -3318,12 +3367,14 @@ CONFIG_V1_19 = ScoringConfig(
     regime_dir_bull_short_penalty=2.5,
 )
 
+
+
 ACTIVE_CONFIG = CONFIG_V1_4
 
 ALL_CONFIGS: dict[str, ScoringConfig] = {
     c.version: c for c in [
         # Baseline variants
-        CONFIG_V1_0, CONFIG_V1_1, CONFIG_V1_2, CONFIG_V1_3, CONFIG_V1_4, CONFIG_V1_5, CONFIG_V10_0, CONFIG_V10_1, CONFIG_V11_0, CONFIG_V12_0, CONFIG_V13_0, CONFIG_V14_0, CONFIG_V14_1, CONFIG_V14_0_0, CONFIG_V14_0_1, CONFIG_V14_1_0, CONFIG_V14_1_1, CONFIG_V14_0_1_1, CONFIG_V14_0_0_1, CONFIG_V15_0, CONFIG_V16_0, CONFIG_V17_0, CONFIG_V18_0, CONFIG_V19_0, CONFIG_V20_0, CONFIG_V22_0, CONFIG_V22_1, CONFIG_V22_2,
+        CONFIG_V1_0, CONFIG_V1_1, CONFIG_V1_2, CONFIG_V1_3, CONFIG_V1_4, CONFIG_V1_5, CONFIG_V10_0, CONFIG_V10_1, CONFIG_V11_0, CONFIG_V12_0, CONFIG_V13_0, CONFIG_V14_0, CONFIG_V14_1, CONFIG_V14_0_0, CONFIG_V14_0_1, CONFIG_V14_1_0, CONFIG_V14_1_1, CONFIG_V14_0_1_1, CONFIG_V14_0_0_1, CONFIG_V14_0_2, CONFIG_V14_0_3, CONFIG_V15_0, CONFIG_V16_0, CONFIG_V17_0, CONFIG_V18_0, CONFIG_V19_0, CONFIG_V20_0, CONFIG_V22_0, CONFIG_V22_1, CONFIG_V22_2,
         # Multi-timeframe (all kept for records)
         CONFIG_V2_0, CONFIG_V2_1, CONFIG_V2_2,
         # ADX momentum (all kept for records)
