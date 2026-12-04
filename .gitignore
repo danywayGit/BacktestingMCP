@@ -12,6 +12,10 @@ data/crypto_data.db
 # Database
 data/crypto.db
 
+# Runtime state (written by config_lifecycle at runtime — never commit)
+data/config_lifecycle_audit.jsonl
+data/live_overrides.json
+
 # Backup files
 *.backup
 *.bak
